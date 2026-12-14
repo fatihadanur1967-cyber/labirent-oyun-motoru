@@ -1,7 +1,7 @@
 #ifndef MAZE_GRAPH_H
 #define MAZE_GRAPH_H
 
-#define MAX_SIZE 100
+#define MAX_SIZE 105
 
 // 0: Yol, 1: Duvar, 2: Başlangıç, 3: Hedef, 4: Çözüm Rotası
 typedef struct {
