@@ -4,6 +4,7 @@
 #include <time.h>
 #include "../include/io_manager.h"
 #include "../include/maze_graph.h"
+#include "../include/algo_engine.h"
 
 static void printMenu(const char* playerName, int mazeLoaded) {
     printf("\n====================================================\n");
@@ -17,7 +18,7 @@ static void printMenu(const char* playerName, int mazeLoaded) {
     printf("4. Mevcut Haritayi Yeni CSV Olarak Kaydet\n");
     printf("5. Skor Tablosunu Goruntule (CSV)\n");
     printf("6. Graf & Yol Bulma Motoru (Kruskal / BFS / A*)\n");
-    printf("7. Skor Analizi: AVL & Siralama (Analiz Modulu - Bekleniyor)\n");
+    printf("7. Skor Analizi: AVL, Trie, Siralama & Karmasiklik (Kisi A)\n");
     printf("0. Cikis\n");
     printf("----------------------------------------------------\n");
     printf("Seciminiz: ");
@@ -280,7 +281,7 @@ int main() {
                 break;
 
             case 7:
-                printf("--> [Bilgi] AVL Agaci, QuickSort/MergeSort ve Binary Search modulu eklendiginde burada calisacak.\n");
+                handleAlgoModuleMenu(scoreCsvPath);
                 break;
 
             case 0:
