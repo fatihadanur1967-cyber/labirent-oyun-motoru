@@ -5,4 +5,319 @@
     "adim_sayisi": 8,
     "sure_ms": 25374.000
   }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "Manuel-2D",
+    "adim_sayisi": 8,
+    "sure_ms": 1533.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 8,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 8,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "Manuel-2D",
+    "adim_sayisi": 28,
+    "sure_ms": 6567.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "Manuel-2D",
+    "adim_sayisi": 44,
+    "sure_ms": 16622.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "Manuel-2D",
+    "adim_sayisi": 8,
+    "sure_ms": 1433.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "Manuel-2D",
+    "adim_sayisi": 8,
+    "sure_ms": 1635.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 8,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 8,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "Manuel-2D",
+    "adim_sayisi": 56,
+    "sure_ms": 14818.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Fatih",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 52,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 1",
+    "adim_sayisi": 12,
+    "sure_ms": 2301.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 2",
+    "adim_sayisi": 18,
+    "sure_ms": 3951.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 3",
+    "adim_sayisi": 28,
+    "sure_ms": 10138.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 4",
+    "adim_sayisi": 28,
+    "sure_ms": 6286.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 5",
+    "adim_sayisi": 36,
+    "sure_ms": 7903.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 6",
+    "adim_sayisi": 36,
+    "sure_ms": 8287.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 7",
+    "adim_sayisi": 36,
+    "sure_ms": 7455.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 8",
+    "adim_sayisi": 92,
+    "sure_ms": 32074.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 9",
+    "adim_sayisi": 72,
+    "sure_ms": 19787.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "Seviye 10",
+    "adim_sayisi": 92,
+    "sure_ms": 30836.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 84,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 84,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 84,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 92,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 84,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 84,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 84,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 84,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "Misafir",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 84,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "fada",
+    "algoritma": "Seviye 1",
+    "adim_sayisi": 12,
+    "sure_ms": 6002.000
+  }
+,
+  {
+    "oyuncu": "fada",
+    "algoritma": "BFS-2D",
+    "adim_sayisi": 96,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "fada",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 96,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "fada",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 96,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "fada",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 96,
+    "sure_ms": 0.000
+  }
+,
+  {
+    "oyuncu": "fada",
+    "algoritma": "A*-2D",
+    "adim_sayisi": 96,
+    "sure_ms": 0.000
+  }
 ]
