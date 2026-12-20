@@ -38,7 +38,8 @@ void printScoreArray(const ScoreRecord* arr, int count, const char* title);
 // --- AVL Operasyonlari ---
 AVLNode* insertAVL(AVLNode* root, ScoreRecord rec);
 AVLNode* searchAVLBySteps(AVLNode* root, int steps);
-AVLNode* deleteAVLById(AVLNode* root, int id);
+AVLNode* deleteAVLById(AVLNode* root, int id);                    // Yalniz ID bilinirken: O(n)
+AVLNode* deleteAVLByKey(AVLNode* root, int steps, int id);       // (steps, id) anahtariyla: O(log n)
 void printAVLInOrder(const AVLNode* root);
 void freeAVLTree(AVLNode* root);
 
@@ -54,6 +55,19 @@ void quickSortScores(ScoreRecord* arr, int low, int high, int sortByTime);
 int binarySearchBySteps(const ScoreRecord* sortedAscBySteps, int count, int targetSteps);
 
 // --- Karmasiklik Analizi Tablosu & Menu ---
+// Her ana operasyon icin zaman (en iyi / ortalama / en kotu) ve uzay karmasikligi
+typedef struct {
+    const char* structure;  // Veri yapisi / algoritma
+    const char* operation;  // Operasyon (insert, search, delete, push, pop, enqueue, dequeue...)
+    const char* best;
+    const char* average;
+    const char* worst;
+    const char* space;      // Operasyonun ek bellek ihtiyaci
+} ComplexityRow;
+
+int getComplexityRowCount(void);
+const ComplexityRow* getComplexityRow(int index);
+int exportComplexityTableToCSV(const char* filename);
 void printComplexityTable(void);
 void handleAlgoModuleMenu(const char* scoreCsvPath);
 
