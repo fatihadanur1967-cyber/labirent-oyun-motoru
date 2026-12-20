@@ -231,6 +231,51 @@ AVLNode* deleteAVLById(AVLNode* root, int id) {
     return root;
 }
 
+// (steps, id) anahtariyla silme: tek yol izlenir -> O(log n)
+AVLNode* deleteAVLByKey(AVLNode* root, int steps, int id) {
+    if (!root) return NULL;
+
+    ScoreRecord key;
+    memset(&key, 0, sizeof(ScoreRecord));
+    key.steps = steps;
+    key.id = id;
+
+    int cmp = compareAVLKey(&key, &root->data);
+    if (cmp < 0) {
+        root->left = deleteAVLByKey(root->left, steps, id);
+    } else if (cmp > 0) {
+        root->right = deleteAVLByKey(root->right, steps, id);
+    } else {
+        if (!root->left || !root->right) {
+            AVLNode* temp = root->left ? root->left : root->right;
+            free(root);
+            return temp;
+        }
+        AVLNode* successor = minValueNode(root->right);
+        root->data = successor->data;
+        root->right = deleteAVLByKey(root->right, successor->data.steps, successor->data.id);
+    }
+
+    root->height = 1 + maxInt(avlHeight(root->left), avlHeight(root->right));
+    int balance = getBalance(root);
+
+    if (balance > 1 && getBalance(root->left) >= 0) {
+        return rotateRight(root);
+    }
+    if (balance > 1 && getBalance(root->left) < 0) {
+        root->left = rotateLeft(root->left);
+        return rotateRight(root);
+    }
+    if (balance < -1 && getBalance(root->right) <= 0) {
+        return rotateLeft(root);
+    }
+    if (balance < -1 && getBalance(root->right) > 0) {
+        root->right = rotateRight(root->right);
+        return rotateLeft(root);
+    }
+    return root;
+}
+
 void printAVLInOrder(const AVLNode* root) {
     if (!root) return;
     printAVLInOrder(root->left);
@@ -395,23 +440,80 @@ int binarySearchBySteps(const ScoreRecord* sortedAscBySteps, int count, int targ
 // 5. KARMAŞIKLIK ANALİZİ TABLOSU & MENÜ
 // ==========================================
 
+// Notasyon: n = eleman sayisi, L = anahtar/prefix uzunlugu, A = alfabe boyutu (128),
+// V = dugum (hucre), E = kenar sayisi, d = bulunan yolun uzunlugu, k = anahtar sayisi,
+// alpha(n) = ters Ackermann (pratikte <= 4).
+static const ComplexityRow COMPLEXITY_TABLE[] = {
+    // --- Stack (MoveStack: Undo / Redo, dizi tabanli) ---
+    {"Stack (MoveStack)",   "push",                    "O(1)",       "O(1)",        "O(1)",        "O(1)"},
+    {"Stack (MoveStack)",   "pop",                     "O(1)",       "O(1)",        "O(1)",        "O(1)"},
+    {"Stack (MoveStack)",   "peek / isEmpty",          "O(1)",       "O(1)",        "O(1)",        "O(1)"},
+    // --- Queue (PointQueue: BFS, dairesel dizi) ---
+    {"Queue (PointQueue)",  "enqueue",                 "O(1)",       "O(1)",        "O(1)",        "O(1)"},
+    {"Queue (PointQueue)",  "dequeue",                 "O(1)",       "O(1)",        "O(1)",        "O(1)"},
+    // --- Min-Heap (A* oncelik kuyrugu) ---
+    {"Min-Heap (MinHeap)",  "insert (push)",           "O(1)",       "O(1)",        "O(log n)",    "O(1)"},
+    {"Min-Heap (MinHeap)",  "extract-min (pop)",       "O(log n)",   "O(log n)",    "O(log n)",    "O(1)"},
+    // --- Union-Find (Kruskal) ---
+    {"Union-Find (DSU)",    "find (path compression)", "O(1)",       "O(alpha(n))", "O(log n)",    "O(log n) rec."},
+    {"Union-Find (DSU)",    "union (by rank)",         "O(1)",       "O(alpha(n))", "O(log n)",    "O(1)"},
+    // --- AVL Agaci (adim sayisina gore) ---
+    {"AVL Agaci",           "insert",                  "O(log n)",   "O(log n)",    "O(log n)",    "O(log n) rec."},
+    {"AVL Agaci",           "search (adim sayisi)",    "O(1)",       "O(log n)",    "O(log n)",    "O(1)"},
+    {"AVL Agaci",           "delete (steps+id anahtari)", "O(log n)", "O(log n)",   "O(log n)",    "O(log n) rec."},
+    {"AVL Agaci",           "delete (yalniz ID ile)",  "O(1)",       "O(n)",        "O(n)",        "O(log n) rec."},
+    // --- Trie (oyuncu adi prefix arama) ---
+    {"Trie",                "insert",                  "O(L)",       "O(L)",        "O(L)",        "O(L*A)"},
+    {"Trie",                "prefix search",           "O(1)",       "O(L)",        "O(L)",        "O(1)"},
+    // --- Siralama & Arama ---
+    {"Merge Sort",          "sort",                    "O(n log n)", "O(n log n)",  "O(n log n)",  "O(n)"},
+    {"Quick Sort",          "sort (pivot = son eleman)", "O(n log n)", "O(n log n)", "O(n^2)",     "O(log n)"},
+    {"Binary Search",       "search (siralanmis dizi)", "O(1)",      "O(log n)",    "O(log n)",    "O(1)"},
+    // --- Graf algoritmalari ---
+    {"Kruskal (labirent)",  "uretim (shuffle + DSU)",  "O(E a(V))",  "O(E a(V))",   "O(E a(V))",   "O(V + E)"},
+    {"BFS (Queue)",         "yol bulma",               "O(V + E)",   "O(V + E)",    "O(V + E)",    "O(V)"},
+    {"A* (Min-Heap)",       "yol bulma",               "O(d log d)", "O(E log V)",  "O(E log V)",  "O(V)"},
+    {"BFS / A* (anahtarli)", "durum = (satir,sutun,maske)", "O(d)",  "O(2^k (V+E))", "O(2^k (V+E) log V)", "O(2^k V)"},
+    {"Dinamik engel",       "ekle / kaldir (rota temizler)", "O(V)", "O(V)",        "O(V)",        "O(1)"}
+};
+
+int getComplexityRowCount(void) {
+    return (int)(sizeof(COMPLEXITY_TABLE) / sizeof(COMPLEXITY_TABLE[0]));
+}
+
+const ComplexityRow* getComplexityRow(int index) {
+    if (index < 0 || index >= getComplexityRowCount()) return NULL;
+    return &COMPLEXITY_TABLE[index];
+}
+
+int exportComplexityTableToCSV(const char* filename) {
+    FILE* file = fopen(filename, "w");
+    if (!file) return 0;
+    fprintf(file, "Yapi,Operasyon,EnIyi,Ortalama,EnKotu,Uzay\n");
+    for (int i = 0; i < getComplexityRowCount(); i++) {
+        const ComplexityRow* r = &COMPLEXITY_TABLE[i];
+        fprintf(file, "\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\n",
+                r->structure, r->operation, r->best, r->average, r->worst, r->space);
+    }
+    fclose(file);
+    return 1;
+}
+
 void printComplexityTable(void) {
-    printf("\n========================================================================================\n");
-    printf("                     ZAMAN VE UZAY KARMAŞIKLIĞI ANALİZ TABLOSU                         \n");
-    printf("========================================================================================\n");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n",
-           "Yapi / Algoritma", "En Iyi", "Ortalama", "En Kotu", "Uzay");
-    printf("----------------------------------------------------------------------------------------\n");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n", "AVL Insert/Search/Del", "O(log n)", "O(log n)", "O(log n)", "O(n)");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n", "Trie Prefix Search", "O(L)", "O(L)", "O(L)", "O(A*N*L)");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n", "Merge Sort", "O(n log n)", "O(n log n)", "O(n log n)", "O(n)");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n", "Quick Sort", "O(n log n)", "O(n log n)", "O(n^2)", "O(log n)");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n", "Binary Search", "O(1)", "O(log n)", "O(log n)", "O(1)");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n", "MoveStack Push/Pop", "O(1)", "O(1)", "O(1)", "O(1)");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n", "BFS (Queue, V dugum)", "O(V + E)", "O(V + E)", "O(V + E)", "O(V)");
-    printf("%-22s | %-12s | %-12s | %-14s | %-12s\n", "A* (Min-Heap)", "O(E)", "O(E log V)", "O(E log V)", "O(V)");
-    printf("========================================================================================\n");
-    printf("* Not: L = anahtar/prefix uzunlugu, A = alfabe boyutu, V = dugum, E = kenar sayisi.\n");
+    const char* line = "=====================================================================================================================";
+    printf("\n%s\n", line);
+    printf("                         ZAMAN VE UZAY KARMASIKLIGI ANALIZ TABLOSU (HER ANA OPERASYON ICIN)\n");
+    printf("%s\n", line);
+    printf("%-22s | %-27s | %-10s | %-12s | %-19s | %-12s\n",
+           "Yapi / Algoritma", "Operasyon", "En Iyi", "Ortalama", "En Kotu", "Uzay");
+    printf("---------------------------------------------------------------------------------------------------------------------\n");
+    for (int i = 0; i < getComplexityRowCount(); i++) {
+        const ComplexityRow* r = &COMPLEXITY_TABLE[i];
+        printf("%-22s | %-27s | %-10s | %-12s | %-19s | %-12s\n",
+               r->structure, r->operation, r->best, r->average, r->worst, r->space);
+    }
+    printf("%s\n", line);
+    printf("* n = eleman sayisi, L = anahtar uzunlugu, A = alfabe (128), V = dugum, E = kenar, d = yol uzunlugu, k = anahtar sayisi\n");
 }
 
 void handleAlgoModuleMenu(const char* scoreCsvPath) {
@@ -427,6 +529,7 @@ void handleAlgoModuleMenu(const char* scoreCsvPath) {
         printf("4. AVL Agaci Olustur, Sirali Yazdir ve Adim Ara\n");
         printf("5. Trie ile Oyuncu Adi On-Ek (Prefix) Araması\n");
         printf("6. Zaman ve Uzay Karmasikligi Tablosunu Goster\n");
+        printf("7. Karmasiklik Tablosunu CSV'ye Aktar (data/karmasiklik_analizi.csv)\n");
         printf("0. Ana Menuye Don\n");
         printf("----------------------------------------------------\n");
         printf("Seciminiz: ");
@@ -535,6 +638,13 @@ void handleAlgoModuleMenu(const char* scoreCsvPath) {
             }
             case 6:
                 printComplexityTable();
+                break;
+            case 7:
+                if (exportComplexityTableToCSV("data/karmasiklik_analizi.csv")) {
+                    printf("--> Tablo 'data/karmasiklik_analizi.csv' dosyasina yazildi.\n");
+                } else {
+                    printf("--> Dosya yazilamadi!\n");
+                }
                 break;
 
             default:

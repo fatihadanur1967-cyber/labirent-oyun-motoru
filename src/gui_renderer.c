@@ -1,6 +1,7 @@
 #include "raylib.h"
 #include "../include/gui_renderer.h"
 #include "../include/io_manager.h"
+#include "../include/algo_engine.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +9,12 @@
 #include <time.h>
 
 #define MAX_KEYS 2
+
+// ---- ADMIN HESABI ----
+// Haritadaki duvar/zemin duzenleme yetkisi sadece bu hesaba aittir.
+// Sifreyi degistirmek icin asagidaki degeri duzenle (veya data/kullanicilar.csv icindeki admin satirini).
+#define ADMIN_USERNAME "admin"
+#define ADMIN_DEFAULT_PASSWORD "admin123"
 #define MAX_SCORES_PER_LEVEL 20
 #define LEVEL_SCORES_CSV "data/seviye_skorlari.csv"
 #define PARTICLE_COUNT 48
@@ -18,7 +25,8 @@ typedef enum {
     SCREEN_AUTH = 1,
     SCREEN_LEVEL_SELECT = 2,
     SCREEN_GAME = 3,
-    SCREEN_SCOREBOARD = 4
+    SCREEN_SCOREBOARD = 4,
+    SCREEN_COMPLEXITY = 5
 } AppScreen;
 
 typedef struct {
@@ -224,7 +232,7 @@ static const char* LOADING_TIPS[4] = {
     "Ipucu: A* algoritmasi camurlu karelerden kacinip en dusuk maliyetli yolu secer.",
     "Ipucu: Anahtarlar cogunlukla cikis yolundan uzak cikmaz koridorlara saklanir.",
     "Ipucu: Bir sonraki seviyeyi acmak icin onceki seviyeyi bitirmen gerekir.",
-    "Ipucu: Oyun icinde sol tikla duvar, sag tikla zemin maliyeti degistirebilirsin."
+    "Ipucu: Haritadaki duvarlari ve zemin maliyetlerini sadece admin hesabi degistirebilir."
 };
 
 static Font uiFontRegular;
@@ -626,6 +634,173 @@ static int findKeyAtCell(const LevelKeys* ks, int r, int c) {
 static int allKeysCollected(const LevelKeys* ks) {
     return (ks->collectedCount >= ks->count);
 }
+
+// ==================== ANAHTAR FARKINDA YOL BULMA (BFS & A*) ====================
+// Durum = (satir, sutun, toplanan anahtar maskesi).
+// Cikis hucresine ancak TUM anahtarlar alindiktan sonra girilebilir; bu yuzden bulunan
+// rota once anahtarlara ugrar, sonra cikisa gider.
+
+#define KEY_STATE_COUNT ((1 << MAX_KEYS) * MAX_SIZE * MAX_SIZE)
+#define KEY_INF 0x3fffffff
+
+typedef struct {
+    int f;
+    int g;
+    int state;
+} KeyHeapNode;
+
+static int keyStateId(int r, int c, int mask) {
+    return (mask * MAX_SIZE + r) * MAX_SIZE + c;
+}
+
+static void keyHeapPush(KeyHeapNode* heap, int* size, KeyHeapNode node) {
+    if (*size >= KEY_STATE_COUNT * 4) return;
+    int i = (*size)++;
+    heap[i] = node;
+    while (i > 0) {
+        int p = (i - 1) / 2;
+        if (heap[i].f < heap[p].f || (heap[i].f == heap[p].f && heap[i].g > heap[p].g)) {
+            KeyHeapNode t = heap[i]; heap[i] = heap[p]; heap[p] = t;
+            i = p;
+        } else break;
+    }
+}
+
+static KeyHeapNode keyHeapPop(KeyHeapNode* heap, int* size) {
+    KeyHeapNode root = heap[0];
+    heap[0] = heap[--(*size)];
+    int i = 0;
+    while (1) {
+        int l = 2 * i + 1, r = 2 * i + 2, s = i;
+        if (l < *size && (heap[l].f < heap[s].f || (heap[l].f == heap[s].f && heap[l].g > heap[s].g))) s = l;
+        if (r < *size && (heap[r].f < heap[s].f || (heap[r].f == heap[s].f && heap[r].g > heap[s].g))) s = r;
+        if (s == i) break;
+        KeyHeapNode t = heap[i]; heap[i] = heap[s]; heap[s] = t;
+        i = s;
+    }
+    return root;
+}
+
+// useAStar = 0 -> BFS (en az adim), 1 -> A* (en dusuk maliyet)
+static PathResult solveMazeWithKeys(const Maze* maze, const LevelKeys* ks, int useAStar) {
+    int keyCount = ks ? ks->count : 0;
+    if (keyCount > MAX_KEYS) keyCount = MAX_KEYS;
+    if (keyCount <= 0) {
+        return useAStar ? solveMazeAStar(maze) : solveMazeBFS(maze);
+    }
+
+    PathResult res;
+    memset(&res, 0, sizeof(PathResult));
+
+    static int dist[KEY_STATE_COUNT];
+    static int parent[KEY_STATE_COUNT];
+    static unsigned char closed[KEY_STATE_COUNT];
+    static int queue[KEY_STATE_COUNT];
+    static KeyHeapNode heap[KEY_STATE_COUNT * 4];
+
+    for (int i = 0; i < KEY_STATE_COUNT; i++) {
+        dist[i] = KEY_INF;
+        parent[i] = -1;
+        closed[i] = 0;
+    }
+
+    const int fullMask = (1 << keyCount) - 1;
+    const int dr[4] = {-1, 1, 0, 0};
+    const int dc[4] = {0, 0, -1, 1};
+
+    clock_t tStart = clock();
+
+    int startId = keyStateId(maze->startRow, maze->startCol, 0);
+    int goalId = -1;
+    int qHead = 0, qTail = 0, heapSize = 0;
+
+    dist[startId] = 0;
+    if (useAStar) {
+        int h = abs(maze->startRow - maze->endRow) + abs(maze->startCol - maze->endCol);
+        keyHeapPush(heap, &heapSize, (KeyHeapNode){h, 0, startId});
+    } else {
+        queue[qTail++] = startId;
+    }
+
+    while (useAStar ? (heapSize > 0) : (qHead < qTail)) {
+        int curId;
+        if (useAStar) {
+            KeyHeapNode n = keyHeapPop(heap, &heapSize);
+            curId = n.state;
+            if (closed[curId]) continue;
+            closed[curId] = 1;
+        } else {
+            curId = queue[qHead++];
+        }
+        res.visitedCount++;
+
+        int cc = curId % MAX_SIZE;
+        int cr = (curId / MAX_SIZE) % MAX_SIZE;
+        int cm = curId / (MAX_SIZE * MAX_SIZE);
+
+        if (cr == maze->endRow && cc == maze->endCol && cm == fullMask) {
+            goalId = curId;
+            break;
+        }
+
+        for (int d = 0; d < 4; d++) {
+            int nr = cr + dr[d];
+            int nc = cc + dc[d];
+            if (nr < 0 || nr >= maze->rows || nc < 0 || nc >= maze->cols) continue;
+            if (maze->grid[nr][nc] == 1) continue;
+
+            // Cikis kapisi tum anahtarlar alinmadan kapali
+            if (nr == maze->endRow && nc == maze->endCol && cm != fullMask) continue;
+
+            int nm = cm;
+            int ki = findKeyAtCell(ks, nr, nc);
+            if (ki >= 0 && ki < keyCount) nm |= (1 << ki);
+
+            int nid = keyStateId(nr, nc, nm);
+            if (useAStar) {
+                if (closed[nid]) continue;
+                int stepCost = (maze->costs[nr][nc] > 0) ? maze->costs[nr][nc] : 1;
+                int ng = dist[curId] + stepCost;
+                if (ng < dist[nid]) {
+                    dist[nid] = ng;
+                    parent[nid] = curId;
+                    int h = abs(nr - maze->endRow) + abs(nc - maze->endCol);
+                    keyHeapPush(heap, &heapSize, (KeyHeapNode){ng + h, ng, nid});
+                }
+            } else if (dist[nid] == KEY_INF) {
+                dist[nid] = dist[curId] + 1;
+                parent[nid] = curId;
+                queue[qTail++] = nid;
+            }
+        }
+    }
+
+    if (goalId != -1) {
+        static Point temp[KEY_STATE_COUNT];
+        int count = 0;
+        for (int id = goalId; id != -1 && count < KEY_STATE_COUNT; id = parent[id]) {
+            temp[count++] = (Point){(id / MAX_SIZE) % MAX_SIZE, id % MAX_SIZE};
+        }
+        if (count > MAX_SIZE * MAX_SIZE) count = MAX_SIZE * MAX_SIZE;
+
+        res.found = 1;
+        res.pathLength = count;
+        res.steps = count - 1;
+        res.totalCost = 0;
+        for (int i = 0; i < count; i++) {
+            res.path[i] = temp[count - 1 - i];
+            if (i > 0) {
+                int sc = maze->costs[res.path[i].row][res.path[i].col];
+                res.totalCost += (sc > 0 ? sc : 1);
+            }
+        }
+    }
+
+    clock_t tEnd = clock();
+    res.elapsedMs = ((double)(tEnd - tStart) / CLOCKS_PER_SEC) * 1000.0;
+    return res;
+}
+
 
 // ==================== SEVIYE BAZLI SKOR TABLOSU (CSV) ====================
 
@@ -1759,7 +1934,57 @@ static int authenticateUser(const char* filePath, const char* username, const ch
     return 0;
 }
 
+// "admin" adi (buyuk/kucuk harf fark etmeksizin) disaridan kayit edilemez
+static int isReservedUsername(const char* username) {
+    const char* a = ADMIN_USERNAME;
+    size_t i = 0;
+    while (a[i] && username[i]) {
+        char x = username[i], y = a[i];
+        if (x >= 'A' && x <= 'Z') x = (char)(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z') y = (char)(y - 'A' + 'a');
+        if (x != y) return 0;
+        i++;
+    }
+    return a[i] == '\0' && username[i] == '\0';
+}
+
+static int isAdminUser(const char* username) {
+    return strcmp(username, ADMIN_USERNAME) == 0;
+}
+
+// Kullanici dosyasinda admin hesabi yoksa varsayilan sifreyle olusturur
+static void ensureAdminAccount(const char* filePath) {
+    int hasTrailingNewline = 1;
+    FILE* fp = fopen(filePath, "rb");
+    if (fp) {
+        char line[128];
+        while (fgets(line, sizeof(line), fp)) {
+            line[strcspn(line, "\r\n")] = 0;
+            char* comma = strchr(line, ',');
+            if (!comma) continue;
+            *comma = '\0';
+            if (strcmp(line, ADMIN_USERNAME) == 0) {
+                fclose(fp);
+                return;
+            }
+        }
+        if (fseek(fp, -1, SEEK_END) == 0) {
+            int last = fgetc(fp);
+            hasTrailingNewline = (last == '\n');
+        }
+        fclose(fp);
+    }
+
+    fp = fopen(filePath, "ab");
+    if (!fp) return;
+    if (!hasTrailingNewline) fputc('\n', fp);
+    fprintf(fp, "%s,%s\n", ADMIN_USERNAME, ADMIN_DEFAULT_PASSWORD);
+    fclose(fp);
+}
+
 static int registerUser(const char* filePath, const char* username, const char* password) {
+    if (isReservedUsername(username)) return -2;
+
     FILE* fp = fopen(filePath, "r");
     if (fp) {
         char line[128];
@@ -1817,6 +2042,7 @@ void runMazeGUI(void) {
     const char* savedCsv = "data/gui_harita.csv";
     const char* scoreCsv = "data/skorlar.csv";
     const char* scoreJson = "data/skorlar.json";
+    ensureAdminAccount(usersCsv);
 
     AppScreen currentScreen = SCREEN_LOADING;
     AppScreen scoreboardReturnScreen = SCREEN_LEVEL_SELECT;
@@ -1834,6 +2060,8 @@ void runMazeGUI(void) {
     int activeField = 0;
     int showPassword = 0;
     int shouldExitApp = 0;
+    float complexityScroll = 0.0f;
+    char complexityMsg[128] = "";
 
     char authUser[32] = "";
     char authPass[32] = "";
@@ -1841,6 +2069,8 @@ void runMazeGUI(void) {
     int authMsgError = 0;
 
     char loggedInUser[32] = "Misafir";
+    int adminEditMode = 0;      // Admin duzenleme modu (sadece admin icin aktif olabilir)
+    int adminWasLoggedIn = 0;
 
     int completedLevels[10] = {0};
     int bestStepsPerLevel[10] = {0};
@@ -2354,6 +2584,10 @@ void runMazeGUI(void) {
                         hasVictoryBanner = 0;
                         snprintf(levelSelectBanner, sizeof(levelSelectBanner), "Hos geldin %s! Kaydin tamamlandi, acik bir seviye sec.", loggedInUser);
                         currentScreen = SCREEN_LEVEL_SELECT;
+                    } else if (regRes == -2) {
+                        playSfx(&audio, audio.locked, 1.0f);
+                        authMsgError = 1;
+                        snprintf(authMsg, sizeof(authMsg), "Bu kullanici adi ayrilmis! Baska bir ad sec.");
                     } else if (regRes == -1) {
                         playSfx(&audio, audio.locked, 1.0f);
                         authMsgError = 1;
@@ -2453,6 +2687,16 @@ void runMazeGUI(void) {
             drawTextReg(progressInfo, containerX + 24, topY + 46, 14, (Color){56, 189, 248, 255});
 
             float hdrRight = containerX + containerW;
+            if (drawPlumpButton((Rectangle){hdrRight - 646, topY + 18, 122, 42},
+                                "Karmasiklik", 13,
+                                (Color){109, 40, 217, 255}, (Color){139, 92, 246, 255},
+                                (Color){196, 181, 253, 255}, 0, mouse) || IsKeyPressed(KEY_F3)) {
+                playSfx(&audio, audio.uiClick, 1.0f);
+                complexityScroll = 0.0f;
+                complexityMsg[0] = '\0';
+                currentScreen = SCREEN_COMPLEXITY;
+            }
+
             if (drawPlumpButton((Rectangle){hdrRight - 516, topY + 18, 118, 42},
                                 "Skor Tablosu", 13,
                                 (Color){217, 119, 6, 255}, (Color){245, 158, 11, 255},
@@ -2656,6 +2900,120 @@ void runMazeGUI(void) {
                     }
                 }
             }
+
+            EndDrawing();
+            SetMouseCursor(anyInteractiveHovered ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
+            continue;
+        }
+
+        // ============================================================
+        // EKRAN 5: ZAMAN / UZAY KARMASIKLIGI ANALIZ TABLOSU
+        // ============================================================
+        if (currentScreen == SCREEN_COMPLEXITY) {
+            float marginX = 34.0f;
+            float containerW = (float)screenWidth - marginX * 2.0f;
+            if (containerW > 1680.0f) containerW = 1680.0f;
+            float containerX = ((float)screenWidth - containerW) * 0.5f;
+            float topY = 22.0f;
+
+            BeginDrawing();
+            DrawRectangleGradientV(0, 0, screenWidth, screenHeight, (Color){15, 23, 42, 255}, (Color){10, 16, 28, 255});
+            DrawCircleGradient((Vector2){screenWidth * 0.20f, screenHeight * 0.25f}, 420.0f, (Color){139, 92, 246, 28}, (Color){10, 16, 28, 0});
+            for (int gx = 0; gx < screenWidth; gx += 48) DrawLine(gx, 0, gx, screenHeight, (Color){30, 41, 59, 60});
+            for (int gy = 0; gy < screenHeight; gy += 48) DrawLine(0, gy, screenWidth, gy, (Color){30, 41, 59, 60});
+
+            DrawRectangleRounded((Rectangle){containerX, topY, containerW, 78}, 0.12f, 10, (Color){20, 29, 46, 245});
+            DrawRectangleRoundedLinesEx((Rectangle){containerX, topY, containerW, 78}, 0.12f, 10, 1.6f, (Color){71, 85, 105, 255});
+            drawTextBold("ZAMAN / UZAY KARMASIKLIGI ANALIZI", containerX + 24, topY + 13, 24, (Color){196, 181, 253, 255});
+            drawTextReg(complexityMsg[0] ? complexityMsg : "Her ana operasyon icin en iyi / ortalama / en kotu durum ve uzay karmasikligi (fare tekeri ile kaydir).",
+                        containerX + 24, topY + 46, 14, complexityMsg[0] ? (Color){110, 231, 183, 255} : (Color){148, 163, 184, 255});
+
+            float hdrRight = containerX + containerW;
+            if (drawPlumpButton((Rectangle){hdrRight - 382, topY + 18, 160, 42}, "CSV'ye Aktar", 13,
+                                (Color){5, 150, 105, 255}, (Color){16, 185, 129, 255},
+                                (Color){110, 231, 183, 255}, 0, mouse)) {
+                playSfx(&audio, audio.uiClick, 1.0f);
+                if (exportComplexityTableToCSV("data/karmasiklik_analizi.csv")) {
+                    snprintf(complexityMsg, sizeof(complexityMsg), "Tablo 'data/karmasiklik_analizi.csv' dosyasina kaydedildi.");
+                } else {
+                    snprintf(complexityMsg, sizeof(complexityMsg), "HATA: data/karmasiklik_analizi.csv yazilamadi!");
+                }
+            }
+            if (drawPlumpButton((Rectangle){hdrRight - 212, topY + 18, 110, 42}, "Geri Don", 13,
+                                (Color){37, 99, 235, 255}, (Color){59, 130, 246, 255},
+                                (Color){147, 197, 253, 255}, 0, mouse) || IsKeyPressed(KEY_BACKSPACE)) {
+                playSfx(&audio, audio.uiClick, 1.0f);
+                currentScreen = SCREEN_LEVEL_SELECT;
+            }
+            if (drawPlumpButton((Rectangle){hdrRight - 94, topY + 18, 78, 42}, "Kapat", 13,
+                                (Color){185, 28, 28, 255}, (Color){239, 68, 68, 255},
+                                (Color){252, 165, 165, 255}, 0, mouse)) {
+                shouldExitApp = 1;
+            }
+
+            // Tablo alani
+            float tableY = topY + 94.0f;
+            float footerH = 44.0f;
+            float tableH = (float)screenHeight - tableY - footerH - 22.0f;
+            int rowCount = getComplexityRowCount();
+            float headH = 34.0f;
+            float rowH = (tableH - headH) / (float)(rowCount > 0 ? rowCount : 1);
+            if (rowH > 32.0f) rowH = 32.0f;
+            if (rowH < 24.0f) rowH = 24.0f;
+            float bodyH = tableH - headH;
+            float totalH = rowH * (float)rowCount;
+            float maxScroll = totalH > bodyH ? totalH - bodyH : 0.0f;
+            complexityScroll -= GetMouseWheelMove() * 36.0f;
+            if (complexityScroll < 0.0f) complexityScroll = 0.0f;
+            if (complexityScroll > maxScroll) complexityScroll = maxScroll;
+
+            DrawRectangleRounded((Rectangle){containerX, tableY, containerW, tableH}, 0.02f, 8, (Color){18, 25, 40, 240});
+            DrawRectangleRoundedLinesEx((Rectangle){containerX, tableY, containerW, tableH}, 0.02f, 8, 1.4f, (Color){71, 85, 105, 255});
+
+            const float frac[6] = {0.19f, 0.25f, 0.10f, 0.14f, 0.17f, 0.15f};
+            float colX[6];
+            float accX = containerX + 18.0f;
+            float innerW = containerW - 36.0f;
+            for (int c = 0; c < 6; c++) {
+                colX[c] = accX;
+                accX += innerW * frac[c];
+            }
+            const char* heads[6] = {"Yapi / Algoritma", "Operasyon", "En Iyi", "Ortalama", "En Kotu", "Uzay"};
+            DrawRectangle((int)containerX + 2, (int)tableY + 2, (int)containerW - 4, (int)headH - 2, (Color){30, 41, 59, 255});
+            for (int c = 0; c < 6; c++) {
+                drawTextBold(heads[c], colX[c], tableY + 9.0f, 14, (Color){196, 181, 253, 255});
+            }
+
+            BeginScissorMode((int)containerX + 2, (int)(tableY + headH), (int)containerW - 4, (int)bodyH);
+            int groupIdx = 0;
+            const char* prevStructure = "";
+            for (int i = 0; i < rowCount; i++) {
+                const ComplexityRow* row = getComplexityRow(i);
+                if (!row) continue;
+                if (strcmp(row->structure, prevStructure) != 0) {
+                    groupIdx++;
+                    prevStructure = row->structure;
+                }
+                float ry2 = tableY + headH + i * rowH - complexityScroll;
+                if (ry2 + rowH < tableY + headH || ry2 > tableY + tableH) continue;
+
+                Color stripe = (groupIdx % 2) ? (Color){24, 33, 52, 255} : (Color){18, 25, 40, 255};
+                Rectangle rr = {containerX + 2, ry2, containerW - 4, rowH};
+                if (CheckCollisionPointRec(mouse, rr)) stripe = (Color){39, 52, 80, 255};
+                DrawRectangleRec(rr, stripe);
+
+                float ty = ry2 + (rowH - 14.0f) * 0.5f;
+                drawTextBold(row->structure, colX[0], ty, 13, WHITE);
+                drawTextReg(row->operation, colX[1], ty, 13, (Color){203, 213, 225, 255});
+                drawTextReg(row->best, colX[2], ty, 13, (Color){52, 211, 153, 255});
+                drawTextReg(row->average, colX[3], ty, 13, (Color){250, 204, 21, 255});
+                drawTextReg(row->worst, colX[4], ty, 13, (Color){248, 113, 113, 255});
+                drawTextReg(row->space, colX[5], ty, 13, (Color){147, 197, 253, 255});
+            }
+            EndScissorMode();
+
+            drawTextReg("n: eleman sayisi | L: anahtar uzunlugu | A: alfabe (128) | V: dugum | E: kenar | d: yol uzunlugu | k: anahtar sayisi | a(n): ters Ackermann",
+                        containerX + 6, tableY + tableH + 10.0f, 12, (Color){148, 163, 184, 255});
 
             EndDrawing();
             SetMouseCursor(anyInteractiveHovered ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
@@ -2903,14 +3261,33 @@ void runMazeGUI(void) {
         int offsetX = (int)mapAreaX + ((int)mapAreaW - gridPixelW) / 2;
         int offsetY = (int)mapAreaY + ((int)mapAreaH - gridPixelH) / 2;
 
-        // Harita uzerinde fare ile duvar & zemin maliyeti duzenleme
+        // ---- ADMIN YETKISI ----
+        int isAdmin = isAdminUser(loggedInUser);
+        if (isAdmin && !adminWasLoggedIn) adminEditMode = 1; // admin girince duzenleme acik baslar
+        if (!isAdmin) adminEditMode = 0;
+        adminWasLoggedIn = isAdmin;
+        if (isAdmin && IsKeyPressed(KEY_F2)) {
+            adminEditMode = !adminEditMode;
+            playSfx(&audio, audio.uiClick, 1.0f);
+            snprintf(statusMsg, sizeof(statusMsg), adminEditMode ? "Admin duzenleme modu ACIK." : "Admin duzenleme modu KAPALI.");
+        }
+
+        // Harita uzerinde fare ile duvar & zemin maliyeti duzenleme (SADECE ADMIN)
         if (mouse.x >= offsetX && mouse.x < offsetX + gridPixelW &&
             mouse.y >= offsetY && mouse.y < offsetY + gridPixelH) {
             int clickedCol = (int)((mouse.x - offsetX) / cellSize);
             int clickedRow = (int)((mouse.y - offsetY) / cellSize);
             int onKey = (findKeyAtCell(&levelKeys, clickedRow, clickedCol) != -1);
 
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            if ((IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) &&
+                !(isAdmin && adminEditMode)) {
+                playSfx(&audio, audio.locked, 0.6f);
+                if (isAdmin) {
+                    snprintf(statusMsg, sizeof(statusMsg), "Duzenleme modu kapali. Acmak icin ADMIN dugmesine veya F2'ye bas.");
+                } else {
+                    snprintf(statusMsg, sizeof(statusMsg), "Haritayi sadece admin duzenleyebilir!");
+                }
+            } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                 if (!(clickedRow == playerRow && clickedCol == playerCol) && !onKey) {
                     if (maze.grid[clickedRow][clickedCol] == 1) {
                         if (removeDynamicObstacle(&maze, clickedRow, clickedCol) == 1) {
@@ -3100,11 +3477,23 @@ void runMazeGUI(void) {
         float rx = rightPanelX + 16.0f;
         float ry = rightPanelY + 12.0f;
 
-        DrawRectangleRounded((Rectangle){rx, ry, 96, 34}, 0.25f, 8, (Color){13, 19, 31, 255});
-        DrawRectangleRoundedLinesEx((Rectangle){rx, ry, 96, 34}, 0.25f, 8, 1.0f, (Color){51, 65, 85, 255});
-        char userBadge[24];
-        snprintf(userBadge, sizeof(userBadge), "%.8s", loggedInUser);
-        drawTextBold(userBadge, rx + 10, ry + 9, 13, activeTheme->accent);
+        if (isAdmin) {
+            // ADMIN PANELI: duzenleme modunu ac/kapat (F2 ile de degisir)
+            if (drawPlumpButton((Rectangle){rx, ry, 96, 34}, adminEditMode ? "ADMIN: ACIK" : "ADMIN: KAPALI", 11,
+                                adminEditMode ? (Color){5, 150, 105, 255} : (Color){120, 53, 15, 255},
+                                adminEditMode ? (Color){16, 185, 129, 255} : (Color){180, 83, 9, 255},
+                                (Color){253, 224, 71, 255}, adminEditMode, mouse)) {
+                adminEditMode = !adminEditMode;
+                playSfx(&audio, audio.uiClick, 1.0f);
+                snprintf(statusMsg, sizeof(statusMsg), adminEditMode ? "Admin duzenleme modu ACIK." : "Admin duzenleme modu KAPALI.");
+            }
+        } else {
+            DrawRectangleRounded((Rectangle){rx, ry, 96, 34}, 0.25f, 8, (Color){13, 19, 31, 255});
+            DrawRectangleRoundedLinesEx((Rectangle){rx, ry, 96, 34}, 0.25f, 8, 1.0f, (Color){51, 65, 85, 255});
+            char userBadge[24];
+            snprintf(userBadge, sizeof(userBadge), "%.8s", loggedInUser);
+            drawTextBold(userBadge, rx + 10, ry + 9, 13, activeTheme->accent);
+        }
 
         if (drawPlumpButton((Rectangle){rx + 102, ry, 80, 34}, "Seviyeler", 12,
                             (Color){37, 99, 235, 255}, (Color){59, 130, 246, 255},
@@ -3294,7 +3683,7 @@ void runMazeGUI(void) {
                             (Color){110, 231, 183, 255}, 0, mouse)) {
             playSfx(&audio, audio.uiClick, 1.0f);
             clearSolutionPath(&maze);
-            lastBfs = solveMazeBFS(&maze);
+            lastBfs = solveMazeWithKeys(&maze, &levelKeys, 0);
             if (lastBfs.found) {
                 applyPathToMaze(&maze, &lastBfs);
                 saveScoreToCSV(scoreCsv, loggedInUser, "BFS-2D", lastBfs.steps, lastBfs.elapsedMs);
@@ -3310,7 +3699,7 @@ void runMazeGUI(void) {
                             (Color){253, 224, 71, 255}, 0, mouse)) {
             playSfx(&audio, audio.uiClick, 1.0f);
             clearSolutionPath(&maze);
-            lastAstar = solveMazeAStar(&maze);
+            lastAstar = solveMazeWithKeys(&maze, &levelKeys, 1);
             if (lastAstar.found) {
                 applyPathToMaze(&maze, &lastAstar);
                 saveScoreToCSV(scoreCsv, loggedInUser, "A*-2D", lastAstar.steps, lastAstar.elapsedMs);
@@ -3379,7 +3768,12 @@ void runMazeGUI(void) {
         drawTextReg(stackStat, rx + 14, stackBoxY + 47, 13, WHITE);
         drawTextReg("WASD / Yon Tuslari : Basili Tut & Hareket Et", rx + 14, stackBoxY + 67, 12, (Color){203, 213, 225, 255});
         drawTextReg("Z / Y Tuslari      : Geri Al (Undo) / Yinele (Redo)", rx + 14, stackBoxY + 85, 12, (Color){203, 213, 225, 255});
-        drawTextReg("Sol / Sag Tik      : Duvar Ekle-Sil / Zemin Maliyeti", rx + 14, stackBoxY + 103, 12, (Color){203, 213, 225, 255});
+        if (isAdmin) {
+            drawTextReg("Sol / Sag Tik (ADMIN): Duvar Ekle-Sil / Maliyet  [F2]", rx + 14, stackBoxY + 103, 12,
+                        adminEditMode ? (Color){110, 231, 183, 255} : (Color){203, 213, 225, 255});
+        } else {
+            drawTextReg("Harita duzenleme   : Sadece admin yapabilir", rx + 14, stackBoxY + 103, 12, (Color){203, 213, 225, 255});
+        }
 
         float statusBoxY = stackBoxY + stackBoxH + boxGap;
         float statusBoxH = panelBottomY - statusBoxY;
