@@ -1366,6 +1366,53 @@ static void loadSpecificLevel(Maze* maze, LevelKeys* levelKeys, int levelIdx) {
     buildLevelMaze(maze, levelKeys, levelIdx, 0);
 }
 
+// ==================== HARITA EKLERI (ZEMIN MALIYETI & ANAHTAR) KAYDI ====================
+// CSV Kaydet / CSV Yukle haritanin duvar yapisini (grid) saklar. Zemin maliyetleri ve anahtar
+// konumlari ise ayri bir yan dosyada tutulur, boylece yuklenen harita kaydedilenle birebir ayni olur.
+#define MAP_EXTRAS_CSV "data/gui_harita_ek.csv"
+
+static int saveMapExtras(const char* path, const Maze* maze, const LevelKeys* ks) {
+    FILE* fp = fopen(path, "w");
+    if (!fp) return 0;
+    for (int i = 0; i < maze->rows; i++) {
+        for (int j = 0; j < maze->cols; j++) {
+            if (maze->grid[i][j] != 1 && maze->costs[i][j] > 1) {
+                fprintf(fp, "C,%d,%d,%d\n", i, j, maze->costs[i][j]);
+            }
+        }
+    }
+    for (int k = 0; k < ks->count; k++) {
+        fprintf(fp, "K,%d,%d\n", ks->pos[k].row, ks->pos[k].col);
+    }
+    fclose(fp);
+    return 1;
+}
+
+// Yan dosya yoksa anahtarsiz / varsayilan maliyetli harita olarak birakir
+static void loadMapExtras(const char* path, Maze* maze, LevelKeys* ks) {
+    initLevelKeys(ks);
+    FILE* fp = fopen(path, "r");
+    if (!fp) return;
+
+    char line[64];
+    while (fgets(line, sizeof(line), fp)) {
+        int a, b, c;
+        if (line[0] == 'C' && sscanf(line, "C,%d,%d,%d", &a, &b, &c) == 3) {
+            if (a >= 0 && a < maze->rows && b >= 0 && b < maze->cols && maze->grid[a][b] != 1 && c >= 1) {
+                maze->costs[a][b] = c;
+            }
+        } else if (line[0] == 'K' && sscanf(line, "K,%d,%d", &a, &b) == 2) {
+            if (a >= 0 && a < maze->rows && b >= 0 && b < maze->cols &&
+                maze->grid[a][b] == 0 && ks->count < MAX_KEYS) {
+                ks->pos[ks->count] = (Point){a, b};
+                ks->collected[ks->count] = 0;
+                ks->count++;
+            }
+        }
+    }
+    fclose(fp);
+}
+
 // ==================== ALTIN ANAHTAR, GIRIS VITRINI & TEMALI 2.5D LABIRENT CIZIMI ====================
 
 static void drawGoldenKeyIcon(float cx, float cy, int cellSize, float now, int phaseIdx) {
@@ -3630,16 +3677,27 @@ void runMazeGUI(void) {
                             (Color){51, 65, 85, 255}, (Color){71, 85, 105, 255},
                             (Color){148, 163, 184, 255}, 0, mouse)) {
             playSfx(&audio, audio.uiClick, 1.0f);
-            if (loadMazeFromCSV(defaultCsv, &maze)) {
+            // Once CSV Kaydet ile kaydedilen harita aranir, yoksa varsayilan ornek harita yuklenir
+            const char* loadedFrom = NULL;
+            if (loadMazeFromCSV(savedCsv, &maze)) {
+                loadedFrom = savedCsv;
+                loadMapExtras(MAP_EXTRAS_CSV, &maze, &levelKeys);
+            } else if (loadMazeFromCSV(defaultCsv, &maze)) {
+                loadedFrom = defaultCsv;
                 initLevelKeys(&levelKeys);
+            }
+
+            if (loadedFrom) {
                 memset(&lastBfs, 0, sizeof(PathResult));
                 memset(&lastAstar, 0, sizeof(PathResult));
                 resetPlayerToStart(&maze, &levelKeys, &playerRow, &playerCol, &facingRow, &facingCol,
                                    undoStack, undoKeyMask, &undoTop, &redoTop,
                                    &manualSteps, &won, &manualTimerStarted, &manualStartTime);
-                snprintf(statusMsg, sizeof(statusMsg), "'%s' yuklendi (%dx%d).", defaultCsv, maze.rows, maze.cols);
+                snprintf(statusMsg, sizeof(statusMsg), "'%s' yuklendi (%dx%d) | Anahtar: %d%s",
+                         loadedFrom, maze.rows, maze.cols, levelKeys.count,
+                         (loadedFrom == defaultCsv) ? " | Kayitli harita yok, ornek harita acildi" : "");
             } else {
-                snprintf(statusMsg, sizeof(statusMsg), "HATA: '%s' bulunamadi!", defaultCsv);
+                snprintf(statusMsg, sizeof(statusMsg), "HATA: '%s' ve '%s' bulunamadi!", savedCsv, defaultCsv);
             }
         }
 
@@ -3649,7 +3707,10 @@ void runMazeGUI(void) {
             playSfx(&audio, audio.uiClick, 1.0f);
             clearSolutionPath(&maze);
             if (saveMazeToCSV(savedCsv, &maze)) {
-                snprintf(statusMsg, sizeof(statusMsg), "Harita '%s' konumuna kaydedildi.", savedCsv);
+                saveMapExtras(MAP_EXTRAS_CSV, &maze, &levelKeys);
+                snprintf(statusMsg, sizeof(statusMsg), "Harita '%s' konumuna kaydedildi (%dx%d).", savedCsv, maze.rows, maze.cols);
+            } else {
+                snprintf(statusMsg, sizeof(statusMsg), "HATA: '%s' yazilamadi! 'data' klasoru var mi?", savedCsv);
             }
         }
 
